@@ -1,59 +1,60 @@
-# Технічне завдання
+# Technical Specification
 
-Назва: Утиліта автоматичної конвертації файлів між форматами YAML і JSON із веденням журналу обробки.
+Title: Automatic YAML and JSON File Conversion Utility with Processing Log
 
-## 1. Мета
+## 1. Purpose
 
-Розробити утиліту для автоматичного виявлення та конвертації файлів у вхідній папці із записом результату кожної спроби
-обробки до журналу.
+Develop a utility that automatically detects and converts files in an input folder and records the result of every
+processing attempt in a log.
 
-## 2. Область застосування
+## 2. Scope
 
-Утиліта працює як окремий процес-фоновий агент. Вона безперервно контролює вхідну папку та обробляє нові або змінені
-файли підтримуваних форматів. Підпапки не обробляються.
+The utility runs as a separate background process. It continuously monitors the input folder and processes new or
+modified files of supported formats. Subdirectories are not processed.
 
-Операції над файлами виконуються послідовно, щоб один файл не оброблявся одночасно двома спробами.
+File operations run sequentially so that the same file is never processed by two attempts at the same time.
 
-## 3. Конфігурація та каталоги
+## 3. Configuration and Directories
 
-До запуску утиліта створює папки та файл, які ще не існують:
+Before startup, the utility creates directories and files that do not yet exist:
 
-- `input/` — вхідна папка;
-- `output/` — вихідна папка;
-- `processing.log` — журнал в корені утиліти або за налаштованим шляхом.
+- `input/` — input directory;
+- `output/` — output directory;
+- `processing.log` — log in the utility root or at a configured path.
 
-Параметри папок можуть налаштовуватися через аргументи командного рядка або конфігураційний файл. За замовчуванням
-використовуються названі вище відносні шляхи. Усі текстові файли читаються та записуються в кодуванні UTF-8.
+Directory parameters may be configured with command-line arguments or a configuration file. By default, the relative
+paths listed above are used. All text files are read and written using UTF-8 encoding.
 
-## 4. Функціональні вимоги
+## 4. Functional Requirements
 
-- Перевіряти вхідну папку щонайменше раз на секунду або за допомогою системної події файлової системи.
-- Виявляти нові та змінені файли у вхідній папці.
-- Визначати формат за розширенням без урахування регістру:
-  - `.yaml` і `.yml` — конвертація в `.json`;
-  - `.json` — конвертація в `.yaml`.
-- Зберігати результат у вихідній папці з тим самим ім'ям і новим розширенням:
+- Check the input directory at least once per second or through a filesystem event mechanism.
+- Detect new and modified files in the input directory.
+- Determine the format from the file extension without regard to case:
+  - `.yaml` and `.yml` — convert to `.json`;
+  - `.json` — convert to `.yaml`.
+- Store the result in the output directory with the same base name and the new extension:
   - `input/settings.yml` → `output/settings.json`;
   - `input/settings.yaml` → `output/settings.json`;
   - `input/settings.json` → `output/settings.yaml`.
-- Записувати вихідні дані спочатку у тимчасовий файл, а потім атомарно перейменовувати його у кінцевий файл.
-- Перезаписувати файл у вихідній папці, якщо файл з такою назвою вже існує.
-- Не обробляти той самий незмінений файл повторно протягом поточного запуску утиліти.
-- Не конвертувати та записувати як помилку файл із непідтримуваним розширенням.
+- First write output data to a temporary file, then atomically rename it to the final file.
+- Overwrite an existing file in the output directory when the resulting file name already exists.
+- Do not process the same unchanged file again during the current utility run.
+- Do not convert files with unsupported extensions; record each such file as an error.
 
-## 5. Виявлення готовності файла
+## 5. File Readiness Detection
 
-Утиліта не повинна обробляти файл, який ще записується на диск:
+The utility must not process a file that is still being written to disk:
 
-- порівнювати розмір і час останньої зміни файла;
-- починати обробку лише якщо стан файла не змінився протягом двох послідовних перевірок;
-- не видаляти вхідний файл після обробки.
+- compare the file size and last-modified timestamp;
+- begin processing only when the file state remains unchanged across two consecutive checks;
+- do not delete the input file after processing.
 
-Якщо файл змінюється під час читання або конвертації, операцію потрібно повторити для актуальної версії.
+If a file changes during reading or conversion, the operation must be repeated using the current file version.
 
-## 6. Формат журналу
+## 6. Log Format
 
-Для кожної спроби обробки утиліта додає рядок у `processing.log`. Запис має містити поля через роздільник ` | `:
+For every processing attempt, the utility appends a line to `processing.log`. A text record must contain fields separated
+by ` | `:
 
 ```text
 2026-12-07T22:10:35.160-05:00 | settings.yml | YAML_TO_JSON | SUCCESS | output/settings.json
@@ -61,45 +62,45 @@
 2026-12-07T22:10:35.160-05:00 | report.txt | UNSUPPORTED | ERROR | Unsupported file extension: .txt
 ```
 
-Запис обов'язково містить:
+Every record must contain:
 
-- дату й час у форматі ISO-8601;
-- назву вхідного файла без шляху до вхідної папки;
-- напрямок конвертації або `UNSUPPORTED`;
-- результат `SUCCESS` або `ERROR`;
-- причину успіху або помилки.
+- the date and time in ISO-8601 format;
+- the input file name without the input-directory path;
+- the conversion direction or `UNSUPPORTED`;
+- the result: `SUCCESS` or `ERROR`;
+- the reason for success or failure.
 
-Помилка має містити зрозумілу причину: помилку синтаксису, неможливість прочитати файл або неможливість записати
-вихідний файл.
+An error record must contain a clear reason, such as a syntax error, failure to read the file, or failure to write the
+output file.
 
-Журнал відкривається у режимі дописування. Якщо записати журнал не вдалося, утиліта не повинна повідомляти про успіх
-конвертації та має завершити поточну операцію з помилкою.
+The log is opened in append mode. If a log entry cannot be written, the utility must not report successful conversion
+and must terminate the current operation with an error.
 
-## 7. Вимоги до обробки помилок
+## 7. Error Handling Requirements
 
-- Некоректний YAML або JSON не може створювати вихідний файл.
-- Непідтримувані формати записуються в журнал.
-- Помилка одного файла не зупиняє обробку наступних.
-- Помилки читання, синтаксичного аналізу, серіалізації або запису записуються в журнал.
-- Тимчасові файли не залишаються на диску після завершення операції.
-- Після перезапуску утиліта повторно перевіряє файли у вхідній папці.
+- Invalid YAML or JSON must not create an output file.
+- Unsupported formats must be recorded in the log.
+- An error in one file must not stop processing of subsequent files.
+- Reading, parsing, serialization, and writing errors must be recorded in the log.
+- Temporary files must not remain on disk after the operation completes or terminates.
+- After restart, the utility must check all files in the input directory again.
 
-## 8. Нефункціональні вимоги
+## 8. Non-Functional Requirements
 
-- Типові файли до 10 МБ повинні оброблятися без втрати даних.
-- Утиліта не повинна блокувати роботу з каталогами під час перевірки нових файлів.
-- Вихідний YAML і JSON мають бути синтаксично коректними та читабельними.
-- Робота утиліти не повинна залежати від зовнішніх мережевих служб.
+- Typical files up to 10 MB must be processed without data loss.
+- The utility must not block access to directories while checking for new files.
+- Output YAML and JSON must be syntactically valid and readable.
+- Operation must not depend on external network services.
 
-## 9. Критерії приймання
+## 9. Acceptance Criteria
 
-1. Додавання `settings.yml` до порожньої вхідної папки створює `output/settings.json` із відповідними даними.
-2. Додавання `settings.yaml` створює `output/settings.json`.
-3. Додавання `settings.json` створює `output/settings.yaml`.
-4. Некоректний YAML і некоректний JSON не створюють вихідних файлів і записуються як `ERROR`.
-5. Файл із розширенням `.txt` записується в журнал як `UNSUPPORTED`.
-6. Повторне додавання файла з тим самим ім'ям перезаписує попередній вихідний файл актуальним вмістом.
-7. Зміна `settings.json` під час роботи утиліти призводить до створення актуального вихідного файла.
-8. У журналі присутня одна проба для кожної виконаної операції та всі обов'язкові поля.
-9. Помилка одного файла не зупиняє обробку наступних файлів у папці.
-10. Перезапуск утиліти не створює дублікати вихідних файлів.
+1. Adding `settings.yml` to an empty input directory creates `output/settings.json` with the corresponding data.
+2. Adding `settings.yaml` creates `output/settings.json`.
+3. Adding `settings.json` creates `output/settings.yaml`.
+4. Invalid YAML and invalid JSON do not create output files and are recorded as `ERROR`.
+5. A file with a `.txt` extension is recorded in the log as `UNSUPPORTED`.
+6. Replacing a file with the same name overwrites the previous output file with the current content.
+7. Modifying `settings.json` while the utility is running creates an output file with the current content.
+8. The log contains one attempt for every processed operation and all mandatory fields.
+9. An error in one file does not stop processing of subsequent files in the directory.
+10. Restarting the utility does not create duplicate output files.
